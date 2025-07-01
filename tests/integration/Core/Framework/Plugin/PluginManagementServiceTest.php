@@ -203,7 +203,8 @@ class PluginManagementServiceTest extends TestCase
             'test',
             false,
             static::getContainer()->get('messenger.bus.shopware'),
-            static::getContainer()->get('logger')
+            static::getContainer()->get('logger'),
+            static::getContainer()->get('lock.factory')
         );
     }
 

@@ -22,6 +22,8 @@ use Shopware\Core\Kernel;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Finder;
 use Symfony\Component\HttpKernel\CacheClearer\CacheClearerInterface;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\SharedLockInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
 
 /**
@@ -121,7 +123,8 @@ class CacheClearerTest extends TestCase
             'test',
             false,
             static::getContainer()->get('messenger.bus.shopware'),
-            static::getContainer()->get('logger')
+            static::getContainer()->get('logger'),
+            static::getContainer()->get('lock.factory')
         );
 
         $cacheClearer->clearContainerCache();
@@ -163,7 +166,8 @@ class CacheClearerTest extends TestCase
             'test',
             true,
             static::getContainer()->get('messenger.bus.shopware'),
-            static::getContainer()->get('logger')
+            static::getContainer()->get('logger'),
+            static::getContainer()->get('lock.factory')
         );
 
         touch(\sprintf('%s%sUrlGenerator.php', $this->getKernel()->getCacheDir(), \DIRECTORY_SEPARATOR));
@@ -196,6 +200,7 @@ class CacheClearerTest extends TestCase
             true,
             $this->createMock(MessageBusInterface::class),
             $this->createMock(LoggerInterface::class),
+            static::getContainer()->get('lock.factory'),
         );
 
         $cacheClearer->clearHttpCache();
@@ -217,8 +222,38 @@ class CacheClearerTest extends TestCase
             true,
             $this->createMock(MessageBusInterface::class),
             $this->createMock(LoggerInterface::class),
+            static::getContainer()->get('lock.factory'),
         );
 
         $cacheClearer->clearHttpCache();
+    }
+
+    public function testClearContainerCacheAcquiresLock(): void
+    {
+        $lock = $this->createMock(SharedLockInterface::class);
+        $lock->expects($this->once())->method('acquire')->with(true)->willReturn(true);
+        $lock->expects($this->once())->method('release');
+
+        $lockFactory = $this->createMock(LockFactory::class);
+        $lockFactory->expects($this->once())
+            ->method('createLock')
+            ->with('cache-clearer::container-cache-directories', 30)
+            ->willReturn($lock);
+
+        $cacheClearer = new CacheClearer(
+            [],
+            $this->createMock(CacheClearerInterface::class),
+            null,
+            $this->createMock(CacheInvalidator::class),
+            $this->createMock(Filesystem::class),
+            $this->getKernel()->getCacheDir(),
+            'test',
+            false,
+            $this->createMock(MessageBusInterface::class),
+            $this->createMock(LoggerInterface::class),
+            $lockFactory,
+        );
+
+        $cacheClearer->clearContainerCache();
     }
 }
