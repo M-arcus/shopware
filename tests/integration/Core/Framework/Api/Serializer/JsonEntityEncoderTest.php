@@ -165,6 +165,32 @@ class JsonEntityEncoderTest extends TestCase
         static::assertEquals($output, array_intersect_key($output, $actual));
     }
 
+    public function testEncodeKeepsDecodedKeysWithoutBackingStructVars(): void
+    {
+        $encoder = static::getContainer()->get(JsonEntityEncoder::class);
+
+        $definition = new CustomFieldTestDefinition();
+        $definition->compile(static::getContainer()->get(DefinitionInstanceRegistry::class));
+
+        $struct = new class extends Entity {
+            /**
+             * @return array<string, mixed>
+             */
+            public function jsonSerialize(): array
+            {
+                $data = parent::jsonSerialize();
+                $data['refunds'] = [['id' => '0fa91ce3e96a4bc2be4bd9ce752c3425']];
+
+                return $data;
+            }
+        };
+        $struct->setUniqueIdentifier('test-id');
+
+        $actual = $encoder->encode(new Criteria(), $definition, $struct, SerializationFixture::API_BASE_URL);
+
+        static::assertSame([['id' => '0fa91ce3e96a4bc2be4bd9ce752c3425']], $actual['refunds']);
+    }
+
     /**
      * @return \Generator<string, array{0: array{customFields: mixed}, 1: array{customFields: mixed}}|array{0: array{translated: array{customFields: mixed}}, 1: array{translated: array{customFields: mixed}}}>
      */
