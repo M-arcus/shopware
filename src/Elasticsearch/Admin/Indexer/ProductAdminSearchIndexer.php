@@ -83,11 +83,19 @@ final class ProductAdminSearchIndexer extends AbstractAdminIndexer
             'categoryId',
         ]) : [];
 
+        $visibilities = Feature::isActive('ENABLE_OPENSEARCH_FOR_ADMIN_API') ? $event->getPrimaryKeysWithPropertyChange(ProductVisibilityDefinition::ENTITY_NAME, [
+            'salesChannelId',
+        ]) : [];
+
+        $media = Feature::isActive('ENABLE_OPENSEARCH_FOR_ADMIN_API') ? $event->getPrimaryKeysWithPropertyChange(ProductMediaDefinition::ENTITY_NAME, [
+            'mediaId',
+        ]) : [];
+
         $tags = $event->getPrimaryKeysWithPropertyChange(ProductTagDefinition::ENTITY_NAME, [
             'tagId',
         ]);
 
-        foreach (array_merge($translations, $tags, $categories) as $pks) {
+        foreach (array_merge($translations, $tags, $visibilities, $categories, $media) as $pks) {
             if (isset($pks['productId'])) {
                 $productIds[] = $pks['productId'];
             }
@@ -99,12 +107,7 @@ final class ProductAdminSearchIndexer extends AbstractAdminIndexer
             return $productIds;
         }
 
-        $productIds = array_values(array_unique([
-            ...$productIds,
-            ...$this->getProductIdsOfChangedAssociation($event, ProductVisibilityDefinition::ENTITY_NAME, 'salesChannelId'),
-            ...$this->getProductIdsOfChangedAssociation($event, ProductMediaDefinition::ENTITY_NAME, 'mediaId'),
-            ...$this->getProductIdsWithChangedDocuments($event),
-        ]));
+        $productIds = array_values(array_unique([...$productIds, ...$this->getProductIdsWithChangedDocuments($event)]));
 
         // variants index the values they inherit from their parent, e.g. price, active, visibilities, cover and documents
         return $this->addVariantIds($productIds);
@@ -541,33 +544,6 @@ SQL,
         );
 
         return $this->indexRowsById($rows);
-    }
-
-    /**
-     * The primary key of the association is only its own id, so the product comes from the payload of inserts
-     * and from the change set of updates and deletes, see ProductAssociationChangeSetSubscriber.
-     *
-     * @return list<string>
-     */
-    private function getProductIdsOfChangedAssociation(EntityWrittenContainerEvent $event, string $entityName, string $property): array
-    {
-        $productIds = [];
-
-        foreach ($event->getResults($entityName) as $result) {
-            $payload = $result->getPayload();
-            if ($result->getOperation() !== EntityWriteResult::OPERATION_DELETE && !\array_key_exists($property, $payload) && !\array_key_exists('productId', $payload)) {
-                continue;
-            }
-
-            $productIds[] = $payload['productId'] ?? null;
-
-            $previousProductId = $result->getChangeSet()?->getBefore('product_id');
-            if (\is_string($previousProductId)) {
-                $productIds[] = Uuid::fromBytesToHex($previousProductId);
-            }
-        }
-
-        return array_values(array_filter($productIds, '\is_string'));
     }
 
     /**
