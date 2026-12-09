@@ -5,7 +5,10 @@ namespace Shopware\Tests\Unit\Core\Checkout\Document\Renderer;
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Shopware\Core\Checkout\Cart\Price\Struct\CartPrice;
 use Shopware\Core\Checkout\Cart\Tax\IntraCommunityTaxResolver;
+use Shopware\Core\Checkout\Cart\Tax\Struct\CalculatedTaxCollection;
+use Shopware\Core\Checkout\Cart\Tax\Struct\TaxRuleCollection;
 use Shopware\Core\Checkout\Document\DocumentException;
 use Shopware\Core\Checkout\Document\Renderer\DocumentRendererConfig;
 use Shopware\Core\Checkout\Document\Renderer\StornoRenderer;
@@ -21,6 +24,8 @@ use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\Framework\Uuid\Uuid;
+use Shopware\Core\System\Language\LanguageEntity;
+use Shopware\Core\System\Locale\LocaleEntity;
 use Shopware\Core\System\NumberRange\ValueGenerator\NumberRangeValueGeneratorInterface;
 use Shopware\Core\Test\Stub\DataAbstractionLayer\StaticEntityRepository;
 use Shopware\Core\Test\Stub\Doctrine\FakeQueryBuilder;
@@ -70,13 +75,61 @@ class StornoRendererTest extends TestCase
         static::assertSame(DocumentException::orderNotFound(self::ORDER_ID)->getMessage(), $error->getMessage());
     }
 
-    /**
-     * @param list<array<string, string|null>> $orderLanguages rows of the order language query
-     */
-    private function createRenderer(array $orderLanguages): StornoRenderer
+    public function testRenderNegatesAllOrderTotals(): void
     {
         $order = new OrderEntity();
         $order->setId(self::ORDER_ID);
+        $order->setSalesChannelId(Uuid::randomHex());
+
+        $locale = new LocaleEntity();
+        $locale->setCode('en-GB');
+        $language = new LanguageEntity();
+        $language->setId(Defaults::LANGUAGE_SYSTEM);
+        $language->setLocale($locale);
+        $order->setLanguage($language);
+        $order->setLanguageId(Defaults::LANGUAGE_SYSTEM);
+        $order->setPrice(new CartPrice(
+            84.03,
+            100.0,
+            99.98,
+            new CalculatedTaxCollection(),
+            new TaxRuleCollection(),
+            CartPrice::TAX_STATE_GROSS,
+            99.98
+        ));
+        $order->setAmountTotal(100.0);
+        $order->setAmountNet(84.03);
+        $order->setShippingTotal(0.0);
+
+        $renderer = $this->createRenderer([
+            ['language_id' => Defaults::LANGUAGE_SYSTEM, 'parent_id' => null, 'ids' => self::ORDER_ID],
+        ], $order);
+
+        $result = $renderer->render(
+            [self::ORDER_ID => new DocumentGenerateOperation(self::ORDER_ID)],
+            Context::createDefaultContext(),
+            new DocumentRendererConfig()
+        );
+
+        static::assertCount(0, $result->getErrors());
+        $renderedOrder = $result->getSuccess()[self::ORDER_ID]->getOrder();
+        static::assertInstanceOf(OrderEntity::class, $renderedOrder);
+
+        static::assertSame(-100.0, $renderedOrder->getAmountTotal());
+        static::assertSame(-84.03, $renderedOrder->getAmountNet());
+        static::assertSame(-100.0, $renderedOrder->getPrice()->getTotalPrice());
+        static::assertSame(-99.98, $renderedOrder->getPrice()->getRawTotal());
+    }
+
+    /**
+     * @param list<array<string, string|null>> $orderLanguages rows of the order language query
+     */
+    private function createRenderer(array $orderLanguages, ?OrderEntity $order = null): StornoRenderer
+    {
+        if ($order === null) {
+            $order = new OrderEntity();
+            $order->setId(self::ORDER_ID);
+        }
 
         $orderRepository = StaticEntityRepository::of(OrderCollection::class, [
             function (Criteria $criteria, Context $context) use ($order): OrderCollection {
