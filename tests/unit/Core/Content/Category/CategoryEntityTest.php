@@ -69,6 +69,36 @@ class CategoryEntityTest extends TestCase
         static::assertSame(['Root', 'Middle', 'Leaf'], $data['translated']['breadcrumb']);
     }
 
+    public function testTranslatedBreadcrumbFollowsThePath(): void
+    {
+        $category = new CategoryEntity();
+        $category->setId('leaf');
+        $category->setPath('|root|middle|');
+        $category->setTranslated([
+            'name' => 'Leaf',
+            'breadcrumb' => [
+                'middle' => 'Middle',
+                'leaf' => 'Leaf',
+                'root' => 'Root',
+            ],
+        ]);
+
+        static::assertSame(
+            ['name' => 'Leaf', 'breadcrumb' => ['root' => 'Root', 'middle' => 'Middle', 'leaf' => 'Leaf']],
+            $category->getTranslated()
+        );
+    }
+
+    public function testTranslatedKeepsAMissingBreadcrumb(): void
+    {
+        $category = new CategoryEntity();
+        $category->setId('leaf');
+        $category->setPath('|root|');
+        $category->setTranslated(['name' => 'Leaf', 'breadcrumb' => null]);
+
+        static::assertSame(['name' => 'Leaf', 'breadcrumb' => null], $category->getTranslated());
+    }
+
     public function testShouldOpenInNewTabOnlyForLinkTypeCategoriesWithTheFlag(): void
     {
         $link = new CategoryEntity();

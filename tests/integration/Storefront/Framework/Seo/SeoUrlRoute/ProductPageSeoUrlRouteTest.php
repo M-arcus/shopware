@@ -10,6 +10,7 @@ use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\Framework\Test\TestCaseBase\IntegrationTestBehaviour;
 use Shopware\Core\Framework\Test\TestCaseBase\SalesChannelApiTestBehaviour;
+use Shopware\Core\Framework\Uuid\Uuid;
 use Shopware\Core\System\SalesChannel\SalesChannelEntity;
 use Shopware\Core\Test\Stub\Framework\IdsCollection;
 use Shopware\Storefront\Framework\Seo\SeoUrlRoute\ProductPageSeoUrlRoute;
@@ -56,6 +57,53 @@ class ProductPageSeoUrlRouteTest extends TestCase
             template: '{{ product.mainCategories.first.category.translated.name }}',
             salesChannelId: $salesChannel2['id'],
             expected: ['c2']
+        );
+    }
+
+    public function testMainCategoryBreadcrumbFollowsTheCategoryPath(): void
+    {
+        $ids = new IdsCollection();
+        $ids->set('wine', 'ff' . substr(Uuid::randomHex(), 2));
+        $ids->set('red-wine', 'ee' . substr(Uuid::randomHex(), 2));
+        $ids->set('rose', '00' . substr(Uuid::randomHex(), 2));
+
+        $salesChannel = $this->createSalesChannel(['domains' => [['url' => 'http://sw-seo-breadcrumb-order.test']]]);
+
+        static::getContainer()->get('category.repository')->create([[
+            'id' => $ids->get('wine'),
+            'name' => 'Wine',
+            'children' => [[
+                'id' => $ids->get('red-wine'),
+                'name' => 'Red wine',
+                'children' => [[
+                    'id' => $ids->get('rose'),
+                    'name' => 'Rose',
+                ]],
+            ]],
+        ]], Context::createDefaultContext());
+
+        $product = (new ProductBuilder($ids, 'p1'))
+            ->price(100)
+            ->visibility($salesChannel['id'])
+            ->mainCategory($salesChannel['id'], 'rose')
+            ->build();
+        $product['categories'] = [['id' => $ids->get('rose')]];
+
+        static::getContainer()->get('product.repository')
+            ->create([$product], Context::createDefaultContext());
+
+        $this->generateAndAssert(
+            ids: array_values($ids->getList(['p1'])),
+            template: '{% for part in product.mainCategories.first.category.translated.breadcrumb %}{{ part }}/{% endfor %}',
+            salesChannelId: $salesChannel['id'],
+            expected: ['Wine/Red-wine/Rose/']
+        );
+
+        $this->generateAndAssert(
+            ids: array_values($ids->getList(['p1'])),
+            template: '{% for part in product.mainCategories.first.category.breadcrumb %}{{ part }}/{% endfor %}',
+            salesChannelId: $salesChannel['id'],
+            expected: ['Wine/Red-wine/Rose/']
         );
     }
 

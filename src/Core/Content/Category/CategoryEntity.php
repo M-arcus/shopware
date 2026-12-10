@@ -562,6 +562,16 @@ class CategoryEntity extends Entity
         $this->breadcrumb = $breadcrumb;
     }
 
+    public function getTranslated(): array
+    {
+        $translated = parent::getTranslated();
+        if (\is_array($translated['breadcrumb'] ?? null)) {
+            $translated['breadcrumb'] = $this->getPlainBreadcrumb();
+        }
+
+        return $translated;
+    }
+
     /**
      * @return array<mixed>
      */

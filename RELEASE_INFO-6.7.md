@@ -69,6 +69,14 @@ The migration adds the nullable blob column with `ALGORITHM=INSTANT` and fails r
 Operators with customized schemas must arrange the column addition before retrying that migration if their database cannot add it instantly.
 In 6.8, indexing writes the blob and clears the legacy value atomically; reads keep using a non-null legacy value until that product is indexed.
 The remaining data migration and removal of the legacy column are scheduled for 6.9.
+
+### Category breadcrumb in `translated` follows the category path
+
+`CategoryEntity::getTranslated()` now returns the `breadcrumb` ordered by the category path, like `getBreadcrumb()` and `getPlainBreadcrumb()` already do.
+Before, it returned the breadcrumb in the key order of the database JSON column, which MySQL sorts by key, so the order depended on the category IDs.
+SEO URL templates such as `{% for part in product.mainCategories.first.category.translated.breadcrumb %}{{ part }}/{% endfor %}` now render the categories from top to bottom.
+If you use such a template, the regenerated SEO URLs change; the previous URLs stay as non-canonical SEO URLs.
+
 ### Guest customers get their own HTTP cache hash
 
 With `CACHE_REWORK`, guest customers and registered customers of the same customer group shared one `sw-cache-hash`, so cached ESI fragments such as the account menu could show the wrong session state.
