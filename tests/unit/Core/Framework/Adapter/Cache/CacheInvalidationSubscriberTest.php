@@ -18,6 +18,9 @@ use Shopware\Core\Content\Product\Aggregate\ProductCrossSellingAssignedProducts\
 use Shopware\Core\Content\Product\Aggregate\ProductCrossSellingTranslation\ProductCrossSellingTranslationDefinition;
 use Shopware\Core\Content\Product\Aggregate\ProductSearchConfig\ProductSearchConfigDefinition;
 use Shopware\Core\Content\Product\Aggregate\ProductSearchConfigField\ProductSearchConfigFieldDefinition;
+use Shopware\Core\Content\Product\Events\ProductBackInStockEvent;
+use Shopware\Core\Content\Product\Events\ProductNoLongerAvailableEvent;
+use Shopware\Core\Content\Product\Events\ProductStockAlteredEvent;
 use Shopware\Core\Content\Product\SalesChannel\Detail\ProductDetailRoute;
 use Shopware\Core\Content\Product\SalesChannel\Listing\ProductListingRoute;
 use Shopware\Core\Framework\Adapter\Cache\CacheInvalidationSubscriber;
@@ -647,6 +650,55 @@ class CacheInvalidationSubscriberTest extends TestCase
             ]),
             [],
         ));
+    }
+
+    #[DataProvider('availabilityEventProvider')]
+    public function testInvalidateProductAvailabilityInvalidatesListingsDetailRoutesAndStreams(ProductNoLongerAvailableEvent|ProductBackInStockEvent $event): void
+    {
+        $categoryId = Uuid::randomHex();
+        $parentId = Uuid::randomHex();
+        $streamId = Uuid::randomHex();
+        $subscriber = $this->createSubscriber();
+
+        $this->connection->expects($this->exactly(3))
+            ->method('fetchFirstColumn')
+            ->willReturnOnConsecutiveCalls([$categoryId], [$parentId], [$streamId]);
+
+        $this->cacheInvalidator->expects($this->once())
+            ->method('invalidate')
+            ->with([
+                ProductListingRoute::buildName($categoryId),
+                ProductDetailRoute::buildName($parentId),
+                EntityCacheKeyGenerator::buildStreamTag($streamId),
+            ], false);
+
+        $subscriber->invalidateProductAvailability($event);
+    }
+
+    /**
+     * @return iterable<string, array{ProductNoLongerAvailableEvent|ProductBackInStockEvent}>
+     */
+    public static function availabilityEventProvider(): iterable
+    {
+        yield 'no longer available' => [new ProductNoLongerAvailableEvent([Uuid::randomHex()], Context::createDefaultContext())];
+        yield 'back in stock' => [new ProductBackInStockEvent([Uuid::randomHex()], Context::createDefaultContext())];
+    }
+
+    public function testInvalidateProductDetailRouteInvalidatesTheParentOfAlteredProducts(): void
+    {
+        $variantId = Uuid::randomHex();
+        $parentId = Uuid::randomHex();
+        $subscriber = $this->createSubscriber();
+
+        $this->connection->expects($this->once())
+            ->method('fetchFirstColumn')
+            ->willReturn([$parentId]);
+
+        $this->cacheInvalidator->expects($this->once())
+            ->method('invalidate')
+            ->with([ProductDetailRoute::buildName($parentId)]);
+
+        $subscriber->invalidateProductDetailRoute(new ProductStockAlteredEvent([$variantId], Context::createDefaultContext()));
     }
 
     public function testInvalidateProductCrossSellingInvalidatesOwningProduct(): void

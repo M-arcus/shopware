@@ -22,8 +22,13 @@ use Shopware\Core\Content\Product\Events\ProductNoLongerAvailableEvent;
 use Shopware\Core\Content\Product\ProductCollection;
 use Shopware\Core\Content\Product\ProductDefinition;
 use Shopware\Core\Content\Product\ProductEntity;
+use Shopware\Core\Content\Product\SalesChannel\Detail\ProductDetailRoute;
+use Shopware\Core\Content\Product\SalesChannel\Listing\ProductListingRoute;
+use Shopware\Core\Content\Product\Stock\StockAlteration;
+use Shopware\Core\Content\Product\Stock\StockStorage;
 use Shopware\Core\Content\Test\Product\ProductBuilder;
 use Shopware\Core\Defaults;
+use Shopware\Core\Framework\Adapter\Cache\InvalidateCacheEvent;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
@@ -464,6 +469,68 @@ class StockStorageTest extends TestCase
 
         static::assertInstanceOf(ProductEntity::class, $product);
         $this->assertStock($initialStock, $product);
+    }
+
+    public function testCancellingAnOrderInvalidatesTheProductDetailRoute(): void
+    {
+        $productId = $this->createProduct();
+        $orderId = $this->orderProduct($productId, 1);
+
+        $invalidatedTags = $this->collectInvalidatedTags();
+
+        $this->transitionOrder($orderId, StateMachineTransitionActions::ACTION_CANCEL);
+
+        static::assertContains(ProductDetailRoute::buildName($productId), $invalidatedTags->getArrayCopy());
+    }
+
+    public function testStockChangeOfAVariantInvalidatesTheDetailRouteOfItsParent(): void
+    {
+        $ids = new IdsCollection();
+        $product = (new ProductBuilder($ids, 'parent'))
+            ->price(10)
+            ->variant((new ProductBuilder($ids, 'variant'))->stock(5)->build())
+            ->build();
+        $this->productRepository->create([$product], Context::createDefaultContext());
+
+        $invalidatedTags = $this->collectInvalidatedTags();
+
+        static::getContainer()->get(StockStorage::class)->alter(
+            [new StockAlteration(Uuid::randomHex(), $ids->get('variant'), 0, 1)],
+            Context::createDefaultContext(),
+        );
+
+        static::assertContains(ProductDetailRoute::buildName($ids->get('parent')), $invalidatedTags->getArrayCopy());
+    }
+
+    #[DataProvider('availabilityChangeProvider')]
+    public function testAvailabilityChangeInvalidatesTheListingsOfTheProduct(int $stockBefore, int $stockAfter): void
+    {
+        $ids = new IdsCollection();
+        $product = (new ProductBuilder($ids, 'product'))
+            ->price(10)
+            ->stock($stockBefore)
+            ->closeout()
+            ->category('category')
+            ->build();
+        $this->productRepository->create([$product], Context::createDefaultContext());
+
+        $invalidatedTags = $this->collectInvalidatedTags();
+
+        static::getContainer()->get(StockStorage::class)->alter(
+            [new StockAlteration(Uuid::randomHex(), $ids->get('product'), 0, $stockBefore - $stockAfter)],
+            Context::createDefaultContext(),
+        );
+
+        static::assertContains(ProductListingRoute::buildName($ids->get('category')), $invalidatedTags->getArrayCopy());
+    }
+
+    /**
+     * @return iterable<string, array{int, int}>
+     */
+    public static function availabilityChangeProvider(): iterable
+    {
+        yield 'sold out' => [1, 0];
+        yield 'back in stock' => [0, 1];
     }
 
     public function testStockNotReduceDuplicatedWhenReOpenOrder(): void
@@ -1144,6 +1211,22 @@ class StockStorageTest extends TestCase
         $transitionObject = new Transition('order', $orderId, $transition, 'stateId');
 
         $registry->transition($transitionObject, Context::createDefaultContext());
+    }
+
+    /**
+     * @return \ArrayObject<int, string>
+     */
+    private function collectInvalidatedTags(): \ArrayObject
+    {
+        $tags = new \ArrayObject();
+
+        EventHookDispatcher::fromContainer(static::getContainer())->on(InvalidateCacheEvent::class, static function (InvalidateCacheEvent $event) use ($tags): void {
+            foreach ($event->getKeys() as $key) {
+                $tags->append($key);
+            }
+        });
+
+        return $tags;
     }
 
     private function collectAvailabilityEvents(): void

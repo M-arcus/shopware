@@ -29,6 +29,9 @@ use Shopware\Core\Content\Product\Aggregate\ProductProperty\ProductPropertyDefin
 use Shopware\Core\Content\Product\Aggregate\ProductSearchConfig\ProductSearchConfigDefinition;
 use Shopware\Core\Content\Product\Aggregate\ProductSearchConfigField\ProductSearchConfigFieldDefinition;
 use Shopware\Core\Content\Product\Events\InvalidateProductCache;
+use Shopware\Core\Content\Product\Events\ProductBackInStockEvent;
+use Shopware\Core\Content\Product\Events\ProductNoLongerAvailableEvent;
+use Shopware\Core\Content\Product\Events\ProductStockAlteredEvent;
 use Shopware\Core\Content\Product\ProductDefinition;
 use Shopware\Core\Content\Product\SalesChannel\Detail\ProductDetailRoute;
 use Shopware\Core\Content\Product\SalesChannel\Listing\ProductListingRoute;
@@ -219,6 +222,16 @@ class CacheInvalidationSubscriber
         $tags = array_merge($listing, $parents, $streams);
 
         $this->cacheInvalidator->invalidate($tags, force: $event->force);
+    }
+
+    public function invalidateProductAvailability(ProductNoLongerAvailableEvent|ProductBackInStockEvent $event): void
+    {
+        $this->invalidateProduct(new InvalidateProductCache($event->getIds()));
+    }
+
+    public function invalidateProductDetailRoute(ProductStockAlteredEvent $event): void
+    {
+        $this->cacheInvalidator->invalidate(array_map(ProductDetailRoute::buildName(...), $this->getParentIds($event->getIds())));
     }
 
     public function invalidateProductCrossSelling(EntityWrittenContainerEvent $event): void
