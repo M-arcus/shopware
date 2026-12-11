@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
+use Shopware\Core\Content\Category\CategoryCollection;
 use Shopware\Core\Content\Media\DataAbstractionLayer\ThumbnailReadProjection;
 use Shopware\Core\Content\Media\MediaDefinition;
 use Shopware\Core\Content\Product\ProductCollection;
@@ -26,12 +27,16 @@ use Shopware\Core\Framework\DataAbstractionLayer\Entity;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityCollection;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\EqualsAnyFilter;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\MultiFilter;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\NotFilter;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Grouping\FieldGrouping;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Parser\SqlQueryParser;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Sorting\FieldSorting;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\Framework\Test\TestCaseBase\IntegrationTestBehaviour;
 use Shopware\Core\Test\Stub\Framework\IdsCollection;
+use Shopware\Core\Test\TestDefaults;
 use Symfony\Component\DependencyInjection\Container;
 
 /**
@@ -332,6 +337,37 @@ class EntityReaderTest extends TestCase
         $result = $entityRepository->search($criteria, $context);
 
         static::assertTrue($result->getEntities()->has($ids->get('test')));
+    }
+
+    public function testManyToManyAssociationWithNegatedToManyFilterLoadsMatchingEntities(): void
+    {
+        $ids = new IdsCollection();
+        static::getContainer()->get('product.repository')->create([
+            (new ProductBuilder($ids, 'visible-product'))
+                ->price(100)
+                ->visibility()
+                ->category('category')
+                ->build(),
+            (new ProductBuilder($ids, 'invisible-product'))
+                ->price(100)
+                ->category('category')
+                ->build(),
+        ], Context::createDefaultContext());
+
+        $criteria = new Criteria([$ids->get('category')]);
+        $criteria->getAssociation('products')->addFilter(new NotFilter(MultiFilter::CONNECTION_AND, [
+            new EqualsAnyFilter('visibilities.salesChannelId', [TestDefaults::SALES_CHANNEL]),
+        ]));
+
+        /** @var EntityRepository<CategoryCollection> $categoryRepository */
+        $categoryRepository = static::getContainer()->get('category.repository');
+        $products = $categoryRepository->search($criteria, Context::createDefaultContext())
+            ->getEntities()
+            ->get($ids->get('category'))
+            ?->getProducts();
+
+        static::assertNotNull($products);
+        static::assertSame([$ids->get('invisible-product')], array_values($products->getIds()));
     }
 
     private function createProduct(

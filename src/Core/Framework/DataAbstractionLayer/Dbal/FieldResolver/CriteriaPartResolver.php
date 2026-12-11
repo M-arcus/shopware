@@ -89,6 +89,10 @@ class CriteriaPartResolver
 
     private function parseAndResolveFilters(JoinGroup $group, EntityDefinition $definition, QueryBuilder $subQuery, Context $context): void
     {
+        foreach ($group->getQueries() as $query) {
+            $query->setResolved(null);
+        }
+
         $filter = new AndFilter($group->getQueries());
         if ($group->getOperator() === MultiFilter::CONNECTION_OR) {
             $filter = new OrFilter($group->getQueries());

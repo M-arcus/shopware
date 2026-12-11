@@ -9,6 +9,7 @@ use Doctrine\DBAL\Platforms\MariaDBPlatform;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Shopware\Core\Content\Product\Aggregate\ProductCategory\ProductCategoryDefinition;
+use Shopware\Core\Content\Product\Aggregate\ProductVisibility\ProductVisibilityDefinition;
 use Shopware\Core\Content\Product\ProductDefinition;
 use Shopware\Core\Content\Test\Category\CategoryBuilder;
 use Shopware\Core\Content\Test\Product\ProductBuilder;
@@ -22,6 +23,8 @@ use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\ContainsFilter;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\EqualsAnyFilter;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\EqualsFilter;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\MultiFilter;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\NotFilter;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Grouping\FieldGrouping;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\IdSearchResult;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Query\ScoreQuery;
@@ -30,6 +33,7 @@ use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\Framework\Test\TestCaseBase\IntegrationTestBehaviour;
 use Shopware\Core\Framework\Uuid\Uuid;
 use Shopware\Core\Test\Stub\Framework\IdsCollection;
+use Shopware\Core\Test\TestDefaults;
 
 /**
  * @internal
@@ -595,6 +599,30 @@ class EntitySearcherTest extends TestCase
 
         static::assertIsArray($data);
         static::assertArrayNotHasKey('_group_0', $data);
+    }
+
+    public function testSortingRankingSupportsNegatedToManyFilters(): void
+    {
+        $ids = $this->createSportProducts();
+        static::getContainer()->get('product.repository')->update([
+            [
+                'id' => $ids->get('a1'),
+                'visibilities' => [
+                    ['salesChannelId' => TestDefaults::SALES_CHANNEL, 'visibility' => ProductVisibilityDefinition::VISIBILITY_ALL],
+                ],
+            ],
+        ], Context::createDefaultContext());
+
+        $criteria = $this->createScoreRankedCriteria($ids);
+        $criteria->addState(Criteria::STATE_SORTING_RANKED_GROUPING);
+        $criteria->addFilter(new NotFilter(MultiFilter::CONNECTION_AND, [
+            new EqualsAnyFilter('visibilities.salesChannelId', [TestDefaults::SALES_CHANNEL]),
+        ]));
+        $criteria->addSorting(new FieldSorting('name', FieldSorting::ASCENDING));
+
+        $result = $this->searchProducts($criteria);
+
+        static::assertSame([$ids->get('a3'), $ids->get('b2')], array_values($result->getIds()));
     }
 
     public function testSortingRankingSupportsCombinedPrimaryKeys(): void
