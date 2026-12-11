@@ -39,8 +39,9 @@ class FlowRuleScopeBuilder implements ResetInterface
 
     public function build(OrderEntity $order, Context $context): FlowRuleScope
     {
-        if (\array_key_exists($order->getId(), $this->scopes)) {
-            return $this->scopes[$order->getId()];
+        $scope = $this->scopes[$order->getId()] ?? null;
+        if ($scope !== null && $scope->getOrder() === $order) {
+            return $scope;
         }
 
         $context = $this->orderConverter->assembleSalesChannelContext($order, $context);
