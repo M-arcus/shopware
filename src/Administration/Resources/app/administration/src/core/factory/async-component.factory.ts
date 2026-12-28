@@ -850,6 +850,11 @@ async function build(componentName: string, skipTemplate = false): Promise<Compo
             ? `#${componentName}`
             : typeof config.extends !== 'string' && config?.extends?.name;
 
+        // A component that is built as a parent runs inside the $super chain of its child, so it must not restart it
+        if (!skipTemplate) {
+            restartSuperChainOnCall(config, superRegistry);
+        }
+
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
         config.methods = {
             ...config.methods,
@@ -1086,6 +1091,44 @@ function updateSuperRegistry(
     superRegistry[methodName] = resolveSuperCallChain(config, methodName, methodOrComputed, overridePrefix);
 
     return superRegistry;
+}
+
+/**
+ * Lets every call of a method or computed start at the beginning of its `$super` chain. An earlier call can leave a
+ * position in the chain behind, because an override returned or threw before it called `$super`.
+ */
+function restartSuperChainOnCall(config: ComponentConfig, superRegistry: SuperRegistry): void {
+    const restartOnCall = (path: string, func: unknown): unknown => {
+        if (typeof func !== 'function') {
+            return func;
+        }
+
+        return function (this: SuperBehavior, ...args: unknown[]): unknown {
+            this._virtualCallStack[path] = undefined;
+
+            return Reflect.apply(func, this, args);
+        };
+    };
+
+    (['computed', 'methods'] as const).forEach((section) => {
+        const members = { ...config[section] } as Record<string, unknown>;
+
+        Object.keys(superRegistry).forEach((path) => {
+            const [name, accessor] = path.split('.');
+            const member = members[name];
+
+            if (accessor && types.isPlainObject(member)) {
+                const accessors = member as Record<string, unknown>;
+                members[name] = { ...accessors, [accessor]: restartOnCall(path, accessors[accessor]) };
+            } else if (name in members) {
+                members[name] = restartOnCall(path, member);
+            }
+        });
+
+        if (config[section]) {
+            config[section] = members as MethodOptions & ComputedOptions;
+        }
+    });
 }
 
 /**
