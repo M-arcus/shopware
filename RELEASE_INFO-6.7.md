@@ -1771,6 +1771,12 @@ Affected components:
 - `sw-users-permissions-role-detail`
 - `sw-users-permissions-user-detail`
 
+### Overridden and extended pages set the browser title of their base page
+
+Pages changed with `Component.override()` or created with `Component.extend()` now use the `metaInfo` of the base component when they define none.
+Before, the browser tab kept the title of the previously opened page, for example in the order and customer lists.
+To show another title, define `metaInfo` in your override or extension.
+
 ## Storefront
 
 ### Storefront sliders respect reduced motion
